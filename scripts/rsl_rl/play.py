@@ -7,6 +7,7 @@ import argparse
 from isaaclab.app import AppLauncher
 
 # local imports
+import checkpoint_utils  # isort: skip
 import cli_args  # isort: skip
 
 # add argparse arguments
@@ -44,7 +45,7 @@ import isaaclab.utils.string as string_utils
 from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
 from isaaclab.utils.dict import print_dict
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper, export_policy_as_jit, export_policy_as_onnx
-from isaaclab_tasks.utils import get_checkpoint_path, parse_env_cfg
+from isaaclab_tasks.utils import parse_env_cfg
 
 # Import extensions to set up environment tasks
 import berkeley_humanoid_lite.tasks  # noqa: F401
@@ -62,7 +63,9 @@ def main():
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     print(f"[INFO] Loading experiment from directory: {log_root_path}")
-    resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+    resume_path = checkpoint_utils.resolve_checkpoint_path(
+        log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint
+    )
     log_dir = os.path.dirname(resume_path)
 
     # create isaac environment
@@ -88,7 +91,7 @@ def main():
 
     print(f"[INFO]: Loading model checkpoint from: {resume_path}")
     # load previously trained model
-    ppo_runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+    ppo_runner = OnPolicyRunner(env, cli_args.to_rsl_rl_runner_cfg(agent_cfg), log_dir=None, device=agent_cfg.device)
     ppo_runner.load(resume_path)
 
     # obtain the trained policy for inference
@@ -96,11 +99,15 @@ def main():
 
     # export policy to onnx/jit
     export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
+    # 兼容不同版本的 rsl_rl：旧版 runner 暴露 obs_normalizer，新版将归一化器挂在 policy 上。
+    policy_obs_normalizer = getattr(ppo_runner, "obs_normalizer", None)
+    if policy_obs_normalizer is None:
+        policy_obs_normalizer = getattr(ppo_runner.alg.policy, "actor_obs_normalizer", None)
     export_policy_as_jit(
-        ppo_runner.alg.policy, ppo_runner.obs_normalizer, path=export_model_dir, filename="policy.pt"
+        ppo_runner.alg.policy, policy_obs_normalizer, path=export_model_dir, filename="policy.pt"
     )
     export_policy_as_onnx(
-        ppo_runner.alg.policy, normalizer=ppo_runner.obs_normalizer, path=export_model_dir, filename="policy.onnx"
+        ppo_runner.alg.policy, normalizer=policy_obs_normalizer, path=export_model_dir, filename="policy.onnx"
     )
 
     # === export the yaml config for deployment ===
@@ -176,7 +183,7 @@ def main():
     OmegaConf.save(deploy_config, "configs/policy_latest.yaml")
 
     # reset environment
-    obs, _ = env.get_observations()
+    obs = env.get_observations()
     timestep = 0
     # simulate environment
     while simulation_app.is_running():
