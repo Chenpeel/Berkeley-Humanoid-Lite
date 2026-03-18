@@ -6,7 +6,16 @@ from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sensors import ContactSensorCfg
 from isaaclab.terrains import TerrainImporterCfg
+from isaaclab.utils.assets import NVIDIA_NUCLEUS_DIR, check_file_path
 from isaaclab.utils import configclass
+
+
+def _ground_visual_material_cfg():
+    """优先使用 Nucleus 材质，不可用时退回到本地预览材质。"""
+    mdl_path = f"{NVIDIA_NUCLEUS_DIR}/Materials/Base/Architecture/Shingles_01.mdl"
+    if check_file_path(mdl_path):
+        return sim_utils.MdlFileCfg(mdl_path=mdl_path, project_uvw=True)
+    return sim_utils.PreviewSurfaceCfg(diffuse_color=(0.12, 0.12, 0.12))
 
 
 ##
@@ -30,10 +39,7 @@ class FlatTerrainSceneCfg(InteractiveSceneCfg):
             static_friction=1.0,
             dynamic_friction=1.0,
         ),
-        visual_material=sim_utils.MdlFileCfg(
-            mdl_path="{NVIDIA_NUCLEUS_DIR}/Materials/Base/Architecture/Shingles_01.mdl",
-            project_uvw=True,
-        ),
+        visual_material=_ground_visual_material_cfg(),
         debug_vis=False,
     )
 
